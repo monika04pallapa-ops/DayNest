@@ -39,7 +39,7 @@ export function RemindersPage() {
   const [linkedEventId, setLinkedEventId] = useState('');
   const [remindDate, setRemindDate] = useState(getLocalDateStr());
   const [remindTime, setRemindTime] = useState('09:00');
-  const [recurrence, setRecurrence] = useState<'once' | 'daily' | 'weekly' | 'custom_weekdays'>('once');
+  const [recurrence, setRecurrence] = useState<'once' | 'daily' | 'weekly' | 'monthly' | 'custom_weekdays'>('once');
   const [weekdays, setWeekdays] = useState<number[]>([1, 3, 5]);
   const [saving, setSaving] = useState(false);
 
@@ -499,6 +499,7 @@ export function RemindersPage() {
                   <option value="once">One-time</option>
                   <option value="daily">Daily</option>
                   <option value="weekly">Weekly</option>
+                  <option value="monthly">Monthly</option>
                   <option value="custom_weekdays">Custom Weekdays</option>
                 </select>
               </div>

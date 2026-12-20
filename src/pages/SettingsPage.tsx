@@ -1,3 +1,4 @@
+import { unregisterPush } from "../lib/push";
 import React, { useState } from "react";
 import {
   Palette,
@@ -702,6 +703,7 @@ export function SettingsPage() {
       // Clear the local authentication session.
 
       try {
+        if (user?.id) await unregisterPush(user.id).catch(console.warn);
         await supabase.auth.signOut({ scope: "local" });
       } catch {
         // Continue to the authentication refresh.
@@ -1395,8 +1397,8 @@ export function SettingsPage() {
                   className="dn-input w-full px-3.5 py-2 text-sm"
                 >
                   <option value="gemini">Google Gemini</option>
-                  <option value="openai">OpenAI</option>
-                  <option value="anthropic">Anthropic Claude</option>
+                  <option value="openai" disabled>OpenAI (not available yet)</option>
+                  <option value="anthropic" disabled>Anthropic Claude (not available yet)</option>
                   <option value="ollama" disabled>
                     Local Ollama (not available yet)
                   </option>

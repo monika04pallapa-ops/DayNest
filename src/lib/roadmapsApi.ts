@@ -131,6 +131,11 @@ function normalizeRoadmap(
         })),
     }));
 
+  for (const topic of normalizedTopics) {
+    if (topic.subtasks.length) topic.is_completed = topic.subtasks.every(s => s.is_completed);
+  }
+  const units = normalizedTopics.reduce((n,t) => n + (t.subtasks.length || 1), 0);
+  const done = normalizedTopics.reduce((n,t) => n + (t.subtasks.length ? t.subtasks.filter(s => s.is_completed).length : Number(t.is_completed)), 0);
   const totalTopics = normalizedTopics.length;
 
   const completedTopics = normalizedTopics.filter(
@@ -138,7 +143,7 @@ function normalizeRoadmap(
   ).length;
 
   const progressPercent =
-    totalTopics > 0 ? Math.round((completedTopics / totalTopics) * 100) : 0;
+    units > 0 ? Math.round(done / units * 100) : 0;
 
   return {
     ...roadmap,
@@ -271,6 +276,14 @@ async function loadOneRoadmap(roadmapId: string, userId: string) {
 async function refreshRoadmap(roadmapId: string, userId: string) {
   const roadmap = await loadOneRoadmap(roadmapId, userId);
 
+  for (const topic of roadmap.topics) {
+    if (!topic.subtasks.length) continue;
+    const raw = await getOwnedRow("roadmap_topics", topic.id, userId);
+    if ((raw.status === "completed") !== topic.is_completed) {
+      const { error } = await supabase.from("roadmap_topics").update({status: topic.is_completed ? "completed" : "pending", completed_at: topic.is_completed ? new Date().toISOString() : null}).eq("id",topic.id).eq("user_id",userId);
+      checkError(error);
+    }
+  }
   const { error } = await supabase
     .from("roadmaps")
     .update({
@@ -716,6 +729,7 @@ export async function roadmapsApiRequest<T>(
     const roadmapId = topic.roadmap_id;
 
     if (method === "PUT" || method === "PATCH") {
+      if ("is_completed" in body && (await loadRows("roadmap_subtasks", userId, "topic_id", topicId)).length) throw new ApiError("Complete the subtopics instead.", 400);
       const payload = buildTopicPayload(body);
 
       // Preserve the original completion date
@@ -800,17 +814,15 @@ export async function roadmapsApiRequest<T>(
     const topic = await getOwnedRow("roadmap_topics", subtask.topic_id, userId);
 
     if (method === "PUT" || method === "PATCH") {
-      if (typeof body.is_completed !== "boolean") {
+      if (!("title" in body) && typeof body.is_completed !== "boolean") {
         throw new ApiError("Invalid completion status.", 400);
       }
 
       const { error } = await supabase
         .from("roadmap_subtasks")
         .update({
-          is_completed: body.is_completed,
-          completed_at: body.is_completed
-            ? subtask.completed_at || new Date().toISOString()
-            : null,
+          ...("title" in body ? {title: requiredTitle(body.title)} : {}),
+          ...(typeof body.is_completed === "boolean" ? {is_completed: body.is_completed, completed_at: body.is_completed ? subtask.completed_at || new Date().toISOString() : null} : {}),
           updated_at: new Date().toISOString(),
         })
         .eq("id", subtaskId)

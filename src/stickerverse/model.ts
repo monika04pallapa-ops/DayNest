@@ -28,3 +28,10 @@ export const empty = ():Collection => ({days:[],unlocked:[]});
 export const blank = ():Art => ({background:'#fff5e7',pieces:[]});
 export function progress(days:string[]) { let longest=0, run=0, prev=''; for(const d of [...new Set(days)].sort()){const date=new Date(d+'T12:00:00');date.setDate(date.getDate()-1);run=getLocalDateStr(date)===prev?run+1:1;longest=Math.max(longest,run);prev=d;} return {count:new Set(days).size,longest}; }
 export function observe(store:Store,tasks:Task[],today=getLocalDateStr()):Store {const key=today.slice(0,7), old=store[key]??empty(); const scheduled=tasks.filter(t=>t.due_date===today); if(!scheduled.length||!scheduled.every(t=>t.is_completed&&t.completed_at&&Number.isFinite(Date.parse(t.completed_at))&&getLocalDateStr(new Date(t.completed_at))<=today)||!scheduled.some(t=>t.completed_at&&getLocalDateStr(new Date(t.completed_at))===today))return store; const days=[...new Set([...old.days,today])];const p=progress(days);const unlocked=[...new Set([...old.unlocked,...milestones.flatMap((n,i)=>(streakIndices.includes(i)?p.longest:p.count)>=n?[i]:[])])];return {...store,[key]:{...old,days,unlocked}};}
+
+// Recover eligible productive days from retained task records, including days
+// when the Stickerverse page was not open. Never revoke existing rewards.
+export function recoverRewards(store: Store, tasks: Task[], today = getLocalDateStr()): Store {
+  const dates = [...new Set(tasks.map(t => t.due_date).filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today))].sort();
+  return dates.reduce((state, day) => observe(state, tasks, day), store);
+}

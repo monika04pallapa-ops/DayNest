@@ -1,0 +1,8 @@
+# DayNest V2 integration candidate
+Keep your old folder. Copy your existing .env.local into this folder, install dependencies with npm ci and run npm run build, then npm run dev.
+
+## Supabase setup
+Run supabase/migrations/202612180001_v2.sql once in the SQL editor. Deploy the daynest-push Edge Function (disable gateway JWT verification for this function only; it checks a separate secret). Generate VAPID keys using `npx web-push generate-vapid-keys`. Set VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT (mailto:your email), PUSH_CRON_SECRET in Edge Function secrets. Set VITE_VAPID_PUBLIC_KEY in frontend environment and redeploy. In Supabase Cron configure a POST every minute to your project's /functions/v1/daynest-push with x-cron-secret header matching the secret. Keep secrets out of source control. Enable notifications in DayNest. On iOS install to Home Screen first.
+
+## Limitations and tests
+Not a production-complete release. Cloud uses whole-account snapshots; simultaneous edits can overwrite one another and synchronization loads when Stickerverse opens. Export local backups first. Push dispatcher handles scheduled reminder occurrences and calendar events at start time; recurring notifications without manual completion, calendar advance offsets, pagination, and deduplication against existing foreground polling need further work. Test with non-sensitive sample events and two accounts/devices. Push depends on browser/OS permissions and connectivity. GATE templates are drafts, not verified against official syllabus. Full build, deployment and device tests not performed here.

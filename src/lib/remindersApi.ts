@@ -1,3 +1,4 @@
+import { nextOccurrence } from "../../supabase/functions/daynest-push/schedule";
 import { supabase } from "./supabase";
 import { ApiError } from "./api";
 
@@ -60,7 +61,7 @@ function normalizeReminder(reminder: Record<string, any>) {
     weekdays: Array.isArray(recurrenceData.weekdays)
       ? recurrenceData.weekdays
       : [],
-    is_completed: reminder.status === "completed",
+    is_completed: reminder.status !== "pending",
     snoozed_until: reminder.snoozed_until ?? null,
   };
 }
@@ -128,6 +129,8 @@ function buildReminderPayload(
     const time = body.remind_time ?? previous?.remind_time;
 
     payload.remind_at = toTimestamp(date, time);
+    payload.schedule_timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    payload.monthly_anchor = Number(date.slice(8,10));
     payload.snoozed_until = null;
   }
 
@@ -136,7 +139,7 @@ function buildReminderPayload(
 
     const recurrence = body.recurrence ?? previous?.recurrence ?? "once";
 
-    const allowedRecurrences = ["once", "daily", "weekly", "custom_weekdays"];
+    const allowedRecurrences = ["once", "daily", "weekly", "monthly", "custom_weekdays"];
 
     if (!allowedRecurrences.includes(recurrence)) {
       throw new ApiError("Invalid recurrence type.", 400);
@@ -380,6 +383,12 @@ export async function remindersApiRequest<T>(
     }
 
     const payload = buildReminderPayload(body, existing);
+    const recurrence = existing.recurrence?.type;
+    if (body.is_completed === true && ["daily","weekly","monthly","custom_weekdays"].includes(recurrence)) {
+      const next = nextOccurrence(existing, Date.now());
+      if (next === null) throw new ApiError("Invalid recurrence schedule",400);
+      Object.assign(payload,{remind_at:new Date(next).toISOString(),status:"pending",completed_at:null,snoozed_until:null,last_triggered_at:null});
+    }
 
     await verifyLinkedRecords(payload, user.id);
 

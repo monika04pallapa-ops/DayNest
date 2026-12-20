@@ -1,3 +1,4 @@
+import { unregisterPush } from "../lib/push";
 import React, {
   createContext,
   useCallback,
@@ -410,6 +411,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // ========================================
 
   const logout = async () => {
+    const session = await supabase.auth.getUser();
+    if(session.data.user) await unregisterPush(session.data.user.id).catch(console.warn);
     const { error } = await supabase.auth.signOut();
 
     if (error) throw error;

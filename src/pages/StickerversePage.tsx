@@ -1,3 +1,4 @@
+import { supabase } from "../lib/supabase";
 import React, { useEffect, useRef, useState } from "react";
 import { BookOpen, Gift, X } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -10,7 +11,7 @@ import {
   themeFor,
   labelFor,
   rarity,
-  observe,
+  recoverRewards,
   progress,
   milestones,
   streakIndices,
@@ -21,6 +22,17 @@ import {
 import { stickerUrl } from "../stickerverse/Art";
 import "../stickerverse/style.css";
 import { parseBackup, mergeBackup } from "../stickerverse/backup";
+function createScrapbookId(): string {
+  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 export function StickerversePage() {
   const { user } = useAuth();
   return user ? <Studio key={user.id} id={user.id} /> : null;
@@ -29,7 +41,26 @@ function Studio({ id }: { id: string }) {
   const storage = "daynest.stickerverse.v1." + id;
   const [store, setStore] = useState<Store>(() => {
     try {
-      return JSON.parse(localStorage.getItem(storage) || "{}");
+      const raw = JSON.parse(localStorage.getItem(storage) || "{}");
+      const valid: Store = {};
+      for (const [month, collection] of Object.entries(raw ?? {})) {
+        try {
+          Object.assign(
+            valid,
+            parseBackup(
+              JSON.stringify({
+                version: 1,
+                account: id,
+                collections: { [month]: collection },
+              }),
+              id,
+            ),
+          );
+        } catch {
+          /* Skip malformed collections without crashing the page. */
+        }
+      }
+      return valid;
     } catch {
       return {};
     }
@@ -37,15 +68,99 @@ function Studio({ id }: { id: string }) {
   const [current, setCurrent] = useState(monthKey);
   const [month, setMonth] = useState(monthKey);
   const [revision, setRevision] = useState(0);
+  const [bookId, setBookId] = useState("original");
+  const [books, setBooks] = useState<
+    Record<string, Record<string, { name: string; art: Art }>>
+  >(() => {
+    try {
+      return JSON.parse(localStorage.getItem(storage + ".books") || "{}");
+    } catch {
+      return {};
+    }
+  });
+  const saveBooks = (next: typeof books) => {
+    try {
+      localStorage.setItem(storage + ".books", JSON.stringify(next));
+      setBooks(next);
+      return true;
+    } catch {
+      setError("Could not save scrapbook");
+      return false;
+    }
+  };
+  useEffect(() => {
+    setBookId("original");
+  }, [month]);
   const [tab, setTab] = useState("Album");
   const [rules, setRules] = useState(false);
   const [notice, setNotice] = useState("");
   const [reward, setReward] = useState<number[]>([]);
   const [error, setError] = useState("");
+  const [cloudReady, setCloudReady] = useState(false);
+  const [cloudStatus, setCloudStatus] = useState("Connecting to cloud…");
+  const cloudBaseline = useRef("");
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const { data, error } = await supabase
+        .from("stickerverse_cloud")
+        .select("collections,books")
+        .eq("user_id", id)
+        .maybeSingle();
+      if (!active) return;
+      if (error) {
+        setCloudStatus("Cloud unavailable; local saving remains active.");
+        return;
+      }
+      if (data) {
+        const merged = mergeBackup(data.collections as Store, latest.current);
+        const localBooks = JSON.parse(
+          localStorage.getItem(storage + ".books") || "{}",
+        );
+        const combined = { ...data.books };
+        for (const m of Object.keys(localBooks))
+          combined[m] = { ...localBooks[m], ...combined[m] };
+        save(merged);
+        saveBooks(combined);
+        setRevision((v) => v + 1);
+      }
+      setCloudReady(true);
+    })().catch(() =>
+      setCloudStatus("Cloud load failed; local saving remains active."),
+    );
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  useEffect(() => {
+    if (!cloudReady) return;
+    const snapshot = JSON.stringify({ store, books });
+    if (snapshot === cloudBaseline.current) return;
+    const timer = setTimeout(async () => {
+      const { error } = await supabase
+        .from("stickerverse_cloud")
+        .upsert({
+          user_id: id,
+          collections: store,
+          books,
+          updated_at: new Date().toISOString(),
+        });
+      if (error) setCloudStatus("Cloud save failed; artwork remains local.");
+      else {
+        cloudBaseline.current = snapshot;
+        setCloudStatus("Saved to cloud");
+      }
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [store, books, cloudReady, id]);
   const latest = useRef(store);
   latest.current = store;
   const save = (next: Store) => {
     try {
+      const original = localStorage.getItem(storage);
+      if (original && !localStorage.getItem(storage + ".pre-update-backup")) {
+        localStorage.setItem(storage + ".pre-update-backup", original);
+      }
       localStorage.setItem(storage, JSON.stringify(next));
       setStore(next);
       latest.current = next;
@@ -70,7 +185,7 @@ function Studio({ id }: { id: string }) {
         const { tasks } = await apiRequest<{ tasks: Task[] }>("/api/tasks");
         if (!active) return;
         const old = latest.current;
-        const next = observe(
+        const next = recoverRewards(
           old,
           tasks.filter((t) => t.user_id === id),
         );
@@ -256,8 +371,9 @@ function Studio({ id }: { id: string }) {
 
       <div className="sv-panel" style={{ marginBottom: "12px" }}>
         <small style={{ lineHeight: 1.6 }}>
-          ♡ Your stickers and scrapbooks are saved on this browser. Export a
-          backup to protect your memories or transfer them to another device.
+          {cloudStatus}. Your stickers and scrapbooks also have a local copy.
+          Export a backup to protect your memories or transfer them to another
+          device.
         </small>
       </div>
 
@@ -306,18 +422,68 @@ function Studio({ id }: { id: string }) {
         </>
       )}
       {tab === "Scrapbook" && !future && (
-        <Editor
-          key={month + ":" + revision}
-          month={month}
-          unlocked={collection.unlocked}
-          initial={collection.art ?? blank()}
-          onSave={(art) =>
-            save({
-              ...latest.current,
-              [month]: { ...(latest.current[month] ?? empty()), art },
-            })
-          }
-        />
+        <div className="sv-panel">
+          <div className="sv-toolbar">
+            <select
+              aria-label="Saved scrapbooks"
+              value={bookId}
+              onChange={(e) => setBookId(e.target.value)}
+            >
+              <option value="original">Original scrapbook</option>
+              {Object.entries(books[month] || {}).map(([key, b]) => (
+                <option key={key} value={key}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={() => {
+                const name = window.prompt("Scrapbook name", "New scrapbook");
+                if (!name?.trim()) return;
+                const key = createScrapbookId();
+                if (
+                  saveBooks({
+                    ...books,
+                    [month]: {
+                      ...books[month],
+                      [key]: {
+                        name: name.trim(),
+                        art: { background: "#ffffff", pieces: [] },
+                      },
+                    },
+                  })
+                )
+                  setBookId(key);
+              }}
+            >
+              New scrapbook
+            </button>
+          </div>
+          <Editor
+            key={month + ":" + revision + ":" + bookId}
+            month={month}
+            unlocked={collection.unlocked}
+            initial={
+              bookId === "original"
+                ? (collection.art ?? blank())
+                : (books[month]?.[bookId]?.art ?? blank())
+            }
+            onSave={(art) =>
+              bookId !== "original"
+                ? saveBooks({
+                    ...books,
+                    [month]: {
+                      ...books[month],
+                      [bookId]: { ...books[month][bookId], art },
+                    },
+                  })
+                : save({
+                    ...latest.current,
+                    [month]: { ...(latest.current[month] ?? empty()), art },
+                  })
+            }
+          />
+        </div>
       )}
       {tab === "My Memories" && (
         <div className="sv-grid">
@@ -453,7 +619,7 @@ function Editor({
   month: string;
   unlocked: number[];
   initial: Art;
-  onSave: (a: Art) => void;
+  onSave: (a: Art) => boolean;
 }) {
   const [history, setHistory] = useState<Art[]>([initial]);
   const [index, setIndex] = useState(0);
@@ -471,10 +637,20 @@ function Editor({
   } | null>(null);
   const [preview, setPreview] = useState<Piece | null>(null);
   const commit = (a: Art) => {
-    setHistory((h) => [...h.slice(0, index + 1), a]);
-    setIndex(index + 1);
+    const next = [...history.slice(0, index + 1), a].slice(-100);
+    setHistory(next);
+    setIndex(next.length - 1);
+    setMsg(
+      onSave(a)
+        ? "Saved automatically."
+        : "Save failed. Export PNG to keep your work.",
+    );
   };
   const add = (kind: Piece["kind"], value: string) => {
+    if (art.pieces.length >= 2000) {
+      setMsg("Scrapbook piece limit reached.");
+      return;
+    }
     const id = crypto.randomUUID?.() ?? String(Date.now());
     commit({
       ...art,
@@ -546,19 +722,31 @@ function Editor({
   return (
     <div className="sv-panel">
       <div className="sv-toolbar">
-        <button disabled={index === 0} onClick={() => setIndex((i) => i - 1)}>
+        <button
+          disabled={index === 0}
+          onClick={() => {
+            setIndex(index - 1);
+            onSave(history[index - 1]);
+          }}
+        >
           Undo
         </button>
         <button
           disabled={index === history.length - 1}
-          onClick={() => setIndex((i) => i + 1)}
+          onClick={() => {
+            setIndex(index + 1);
+            onSave(history[index + 1]);
+          }}
         >
           Redo
         </button>
         <button
           onClick={() => {
-            onSave(art);
-            setMsg("Save requested.");
+            setMsg(
+              onSave(art)
+                ? "Scrapbook saved."
+                : "Save failed. Export PNG to keep your work.",
+            );
           }}
         >
           Save
@@ -667,7 +855,8 @@ function Editor({
           })}
       </div>
       <p role="status">
-        {msg} Unsaved edits are lost when leaving this editor.
+        {msg} Edits are saved automatically on this device when storage is
+        available.
       </p>
       <div className="sv-toolbar">
         {unlocked.map((i) => (

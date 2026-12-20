@@ -115,6 +115,7 @@ function normalizeEvent(event: Record<string, any>) {
     ...event,
     description: event.description ?? "",
     category: event.category ?? "Event",
+    notification_offsets: event.notification_offsets ?? [0],
     event_date: event.is_all_day
       ? event.start_at.slice(0, 10)
       : localDate(start),
@@ -143,7 +144,12 @@ function buildEventPayload(body: Record<string, any>) {
     );
   }
 
+  if ("notification_offsets" in body) {
+    if (!Array.isArray(body.notification_offsets) || body.notification_offsets.some((n: number) => ![0,5,10,15,30,60,1440].includes(n))) throw new ApiError("Invalid notification timing.", 400);
+    payload.notification_offsets = [...new Set(body.notification_offsets)];
+  }
   payload.is_all_day = !body.start_time;
+  if (payload.is_all_day) payload.notification_offsets = [];
 
   payload.start_at = body.start_time
     ? toTimestamp(body.event_date, body.start_time)
@@ -370,7 +376,14 @@ export async function apiRequest<T>(
     // UPDATE TASK
 
     if ((method === "PUT" || method === "PATCH") && taskId) {
-      const payload = buildTaskPayload(body);
+      let updateBody = body;
+      if (("due_date" in body) !== ("due_time" in body)) {
+        const { data: existing, error: readError } = await supabase.from("tasks")
+          .select("due_date,due_time").eq("id", taskId).eq("user_id", user.id).single();
+        if (readError || !existing) throw new ApiError("Unable to load task deadline.", 400, readError);
+        updateBody = { due_date: existing.due_date, due_time: existing.due_time, ...body };
+      }
+      const payload = buildTaskPayload(updateBody);
 
       const { data, error } = await supabase
         .from("tasks")

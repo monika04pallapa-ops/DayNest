@@ -16,3 +16,7 @@ data/
 # Temporary development backups
 SettingsPage.before-ai.txt
 SettingsPage.before-connection.txt
+.vercel
+.env*
+
+!.env.example

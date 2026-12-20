@@ -62,6 +62,7 @@ export function CalendarPage() {
   const [endTime, setEndTime] = useState('10:00');
   const [category, setCategory] = useState('Event');
   const [priority, setPriority] = useState<Priority>('medium');
+  const [offsets, setOffsets] = useState<number[]>([0]);
   const [saving, setSaving] = useState(false);
 
   const loadCalendar = useCallback(async () => {
@@ -124,6 +125,7 @@ export function CalendarPage() {
 
   const openCreateModal = (type: 'event' | 'task' | 'note', dateStr = selectedDate) => {
     setEditingEvent(null);
+    setOffsets([0]);
     setCreateType(type);
     setTitle('');
     setDescription('');
@@ -137,6 +139,7 @@ export function CalendarPage() {
   const openEditEvent = (ev: CalendarEvent) => {
     setDetailEntry(null);
     setEditingEvent(ev);
+    setOffsets(ev.notification_offsets ?? [0]);
     setCreateType('event');
     setTitle(ev.title);
     setDescription(ev.description);
@@ -159,6 +162,7 @@ export function CalendarPage() {
           start_time: startTime || null,
           end_time: endTime || null,
           category: category.trim() || 'Event',
+          notification_offsets: startTime ? offsets : [],
         };
         if (editingEvent) {
           await apiRequest(`/api/calendar/events/${editingEvent.id}`, {
@@ -662,7 +666,7 @@ export function CalendarPage() {
       {/* Create/Edit Modal */}
       {createType && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-          <form onSubmit={handleSave} className="dn-card max-w-md w-full p-6 animate-fade-in">
+          <form onSubmit={handleSave} className="dn-card max-w-md w-full p-6 animate-fade-in max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-bold">
                 {editingEvent
@@ -751,6 +755,10 @@ export function CalendarPage() {
                 </div>
               )}
 
+              {createType === 'event' && startTime && <fieldset className="space-y-1">
+                <legend className="text-xs font-semibold">Remind me</legend>
+                <div className="grid grid-cols-2 gap-2">{[0,5,10,15,30,60,1440].map(n => <label key={n} className="flex items-center gap-2 text-xs"><input type="checkbox" checked={offsets.includes(n)} onChange={e => setOffsets(old => e.target.checked ? [...old,n] : old.filter(x => x !== n))}/>{n===0?'At event time':n===60?'1 hour before':n===1440?'1 day before':`${n} min before`}</label>)}</div>
+              </fieldset>}
               <div>
                 <label className="text-xs font-semibold block mb-1" style={{ color: 'var(--text-secondary)' }}>
                   Category

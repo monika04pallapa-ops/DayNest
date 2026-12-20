@@ -533,6 +533,7 @@ export function RoadmapsPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    <button className="dn-btn-secondary px-3 py-2 text-xs" onClick={async()=>{const title=window.prompt("Roadmap title",activeRoadmap.title); if(!title?.trim())return; const date=window.prompt("Target date (YYYY-MM-DD, blank to clear)",activeRoadmap.target_date||""); if(date===null)return; try {replaceRoadmap((await apiRequest<{roadmap:Roadmap}>(`/api/roadmaps/${activeRoadmap.id}`,{method:"PUT",body:JSON.stringify({title:title.trim(),target_date:date||null})})).roadmap);}catch(e){showToast(String(e),"error");}}}>Edit roadmap</button>
                     <button
                       onClick={() => openTopicModal(null)}
                       className="dn-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
@@ -610,6 +611,8 @@ export function RoadmapsPage() {
                           <div className="flex items-start justify-between gap-3">
                             <div className="flex items-start gap-3 min-w-0 flex-1">
                               <button
+                                disabled={topic.subtasks.length > 0}
+                                title={topic.subtasks.length ? "Complete all subtopics" : "Toggle topic"}
                                 onClick={() => toggleTopic(topic)}
                                 className="mt-0.5 shrink-0"
                                 style={{
@@ -641,6 +644,7 @@ export function RoadmapsPage() {
                                   >
                                     {topic.title}
                                   </h3>
+                                  {topic.subtasks.length > 0 && <span className="text-xs">{topic.subtasks.filter(s=>s.is_completed).length}/{topic.subtasks.length} · {Math.round(100*topic.subtasks.filter(s=>s.is_completed).length/topic.subtasks.length)}% <progress className="w-20" max={topic.subtasks.length} value={topic.subtasks.filter(s=>s.is_completed).length}/></span>}
                                   {topic.target_date && (
                                     <span
                                       className="text-[11px] px-2 py-0.5 rounded-full"
@@ -755,6 +759,7 @@ export function RoadmapsPage() {
                                       {sub.title}
                                     </span>
                                   </button>
+                                  <button className="text-xs" onClick={async()=>{const title=window.prompt("Edit subtopic",sub.title); if(!title?.trim())return; try {replaceRoadmap((await apiRequest<{roadmap:Roadmap}>(`/api/roadmaps/subtasks/${sub.id}`,{method:"PUT",body:JSON.stringify({title:title.trim()})})).roadmap);}catch(e){showToast(String(e),"error");}}}>Edit</button>
                                   <button
                                     onClick={() => deleteSubtask(sub.id)}
                                     className="opacity-45 hover:opacity-100 text-rose-500"

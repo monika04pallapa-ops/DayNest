@@ -1,0 +1,13 @@
+create table if not exists public.stickerverse_cloud (user_id uuid primary key references auth.users(id) on delete cascade, collections jsonb not null default '{}', books jsonb not null default '{}', updated_at timestamptz not null default now());
+alter table public.stickerverse_cloud enable row level security;
+create policy "own stickerverse" on public.stickerverse_cloud for all to authenticated using (auth.uid()=user_id) with check (auth.uid()=user_id);
+grant select,insert,update,delete on public.stickerverse_cloud to authenticated;
+create table if not exists public.push_devices (user_id uuid not null references auth.users(id) on delete cascade, endpoint text not null, subscription jsonb not null, primary key(user_id,endpoint));
+alter table public.push_devices enable row level security;
+create policy "own push devices" on public.push_devices for all to authenticated using(auth.uid()=user_id) with check(auth.uid()=user_id);
+grant select,insert,update,delete on public.push_devices to authenticated;
+create table if not exists public.push_deliveries (user_id uuid not null references auth.users(id) on delete cascade, endpoint text not null, occurrence text not null, created_at timestamptz default now(), primary key(user_id,endpoint,occurrence));
+alter table public.push_deliveries enable row level security;
+revoke all on public.push_deliveries from anon,authenticated;
+grant all on public.push_deliveries to service_role;
+grant all on public.push_devices to service_role;

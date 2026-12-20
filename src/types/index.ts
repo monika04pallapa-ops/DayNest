@@ -67,6 +67,7 @@ export interface Note {
 }
 
 export interface CalendarEvent {
+  notification_offsets?: number[];
   id: string;
   user_id: string;
   title: string;
@@ -135,7 +136,7 @@ export interface Reminder {
   linked_event_id: string | null;
   remind_date: string;
   remind_time: string;
-  recurrence: 'once' | 'daily' | 'weekly' | 'custom_weekdays';
+  recurrence: 'once' | 'daily' | 'weekly' | 'monthly' | 'custom_weekdays';
   weekdays: number[];
   is_completed: boolean;
   snoozed_until: string | null;
